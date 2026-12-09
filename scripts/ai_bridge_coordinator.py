@@ -62,12 +62,57 @@ DEFAULT_DIRS = (
 
 
 def _parse_scalar(raw: str):
+    """Parse a flat YAML scalar, honouring quoted strings and escapes.
+
+    A value wrapped in a single matching pair of quotes is one scalar: the
+    quotes are removed and escape sequences are decoded, so a quoted command
+    line keeps its spaces and Windows backslashes. A value that contains
+    unescaped internal quotes (for example a command line with several quoted
+    arguments) is returned verbatim, so ``_split_command`` can split it.
+    """
     raw = raw.strip()
     if raw.lower() in ("true", "false"):
         return raw.lower() == "true"
     if raw.isdigit():
         return int(raw)
-    return raw.strip("\"'")
+    if len(raw) >= 2 and raw[0] in "\"'" and raw[-1] == raw[0]:
+        quote = raw[0]
+        inner = raw[1:-1]
+        if quote == "'":
+            # Single-quoted YAML scalar: backslashes are literal.
+            if "'" not in inner:
+                return inner.replace("''", "'")
+        else:
+            # Double-quoted YAML scalar: only a single scalar when every
+            # internal quote is escaped; otherwise it is a command line.
+            i = 0
+            single = True
+            while i < len(inner):
+                if inner[i] == "\\":
+                    i += 2
+                    continue
+                if inner[i] == '"':
+                    single = False
+                    break
+                i += 1
+            if single:
+                result: list[str] = []
+                i = 0
+                while i < len(inner):
+                    if inner[i] == "\\" and i + 1 < len(inner):
+                        nxt = inner[i + 1]
+                        escapes = {
+                            "n": "\n", "t": "\t", "r": "\r",
+                            '"': '"', "\\": "\\", "/": "/",
+                        }
+                        if nxt in escapes:
+                            result.append(escapes[nxt])
+                            i += 2
+                            continue
+                    result.append(inner[i])
+                    i += 1
+                return "".join(result)
+    return raw
 
 
 def _strip_comment(line: str) -> str:

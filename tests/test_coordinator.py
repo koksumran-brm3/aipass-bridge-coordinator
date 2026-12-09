@@ -230,3 +230,41 @@ def test_stale_evidence_from_an_earlier_attempt_is_rejected():
         )
         assert coord._has_evidence(out) == ["result.md"]
         assert coord._has_evidence(out, since=time.time() + 5) == []
+
+
+def test_config_parses_quoted_command_with_spaces():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "config.yaml"
+        path.write_text(
+            'worker_command: "/opt/My Tools/python3" "/opt/My Tools/worker.py" {task_file} {outbox_dir}\n',
+            encoding="utf-8",
+        )
+        cfg = coord.load_config(path)
+        argv = coord.build_command(
+            cfg, Path("/tmp/t.md"), Path("/tmp/w"), Path("/tmp/o")
+        )
+        assert argv == [
+            "/opt/My Tools/python3",
+            "/opt/My Tools/worker.py",
+            "/tmp/t.md",
+            "/tmp/o",
+        ], argv
+
+
+def test_load_config_unwraps_nested_outer_quotes_without_leaking_backslashes():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "config.yaml"
+        path.write_text(
+            'worker_command: "\\"C:\\\\Program Files\\\\python.exe\\" \\"C:\\\\Program Files\\\\worker.py\\" {task_file} {outbox_dir}"\n',
+            encoding="utf-8",
+        )
+        cfg = coord.load_config(path)
+        argv = coord.build_command(
+            cfg, Path("/tmp/t.md"), Path("/tmp/w"), Path("/tmp/o")
+        )
+        assert argv == [
+            "C:\\Program Files\\python.exe",
+            "C:\\Program Files\\worker.py",
+            "/tmp/t.md",
+            "/tmp/o",
+        ], argv
