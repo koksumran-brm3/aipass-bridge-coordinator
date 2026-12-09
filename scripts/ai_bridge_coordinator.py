@@ -475,21 +475,64 @@ def scan_once(cfg: dict) -> dict:
     outbox_root = _dir(cfg, "outbox_dir", "outbox")
     lanes, ram = effective_parallel(cfg)
 
-    # Honour approvals recorded in auth-queue: a task is approved when a
-    # sidecar file named "<task>.approve" sits next to it. Move approved tasks
-    # back to the inbox so this cycle can run them.
+    # Honour approvals recorded in auth-queue. A parked task is approved when
+    # any of these holds:
+    #   * a sidecar "<task>.approve" / "<task>.approved" / "<task>.ok"
+    #   * a renamed "approved.<task>" (moved back under its original name)
+    #   * its name is listed in "approve.md" / "approved.md" in auth-queue
+    # Move approved tasks back to the inbox so this cycle can run them.
     approved_names: set[str] = set()
     if approve.exists():
-        for marker in list(approve.glob("*.approve")):
-            task_name = marker.name[: -len(".approve")]
-            approved_names.add(task_name)
-            task_path = approve / task_name
-            if task_path.exists():
-                _move_to(task_path, inbox, task_path.name)
-            try:
-                marker.unlink()
-            except OSError:
-                pass
+        for suffix in (".approve", ".approved", ".ok"):
+            for marker in list(approve.glob("*" + suffix)):
+                task_name = marker.name[: -len(suffix)]
+                if not (approve / task_name).exists() and (approve / (task_name + ".md")).exists():
+                    task_name = task_name + ".md"
+                approved_names.add(task_name)
+                task_path = approve / task_name
+                if task_path.exists():
+                    _move_to(task_path, inbox, task_path.name)
+                try:
+                    marker.unlink()
+                except OSError:
+                    pass
+        for task_path in list(approve.glob("approved.*")):
+            original = task_path.name[len("approved."):]
+            if original:
+                approved_names.add(original)
+                _move_to(task_path, inbox, original)
+        for list_name in ("approve.md", "approved.md"):
+            list_path = approve / list_name
+            if list_path.exists():
+                try:
+                    for line in list_path.read_text(encoding="utf-8").splitlines():
+                        name = line.strip()
+                        if name:
+                            if not (approve / name).exists() and (approve / (name + ".md")).exists():
+                                name = name + ".md"
+                            approved_names.add(name)
+                            task_path = approve / name
+                            if task_path.exists():
+                                _move_to(task_path, inbox, task_path.name)
+                except OSError:
+                    pass
+                try:
+                    list_path.unlink()
+                except OSError:
+                    pass
+
+    # Approved tasks may also be dropped into the inbox under an
+    # "approved.<name>" name; normalise them to their original name.
+    if inbox.exists():
+        for task_path in list(inbox.glob("approved.*.md")):
+            original = task_path.name[len("approved."):]
+            if original:
+                approved_names.add(original)
+                target = inbox / original
+                if not target.exists():
+                    task_path.rename(target)
+                else:
+                    task_path.unlink(missing_ok=True)
 
     rejected: list[dict] = []
     auth_required: list[dict] = []
