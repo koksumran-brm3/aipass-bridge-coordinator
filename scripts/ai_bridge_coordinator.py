@@ -475,6 +475,22 @@ def scan_once(cfg: dict) -> dict:
     outbox_root = _dir(cfg, "outbox_dir", "outbox")
     lanes, ram = effective_parallel(cfg)
 
+    # Honour approvals recorded in auth-queue: a task is approved when a
+    # sidecar file named "<task>.approve" sits next to it. Move approved tasks
+    # back to the inbox so this cycle can run them.
+    approved_names: set[str] = set()
+    if approve.exists():
+        for marker in list(approve.glob("*.approve")):
+            task_name = marker.name[: -len(".approve")]
+            approved_names.add(task_name)
+            task_path = approve / task_name
+            if task_path.exists():
+                _move_to(task_path, inbox, task_path.name)
+            try:
+                marker.unlink()
+            except OSError:
+                pass
+
     rejected: list[dict] = []
     auth_required: list[dict] = []
     clean: list[Path] = []
@@ -494,10 +510,14 @@ def scan_once(cfg: dict) -> dict:
             clean.append(task)
 
     if bool(cfg.get("approve_required", False)):
+        still_clean: list[Path] = []
         for task in clean:
-            _move_to(task, approve, task.name)
-            auth_required.append({"task": task.name, "reason": "approve_required"})
-        clean = []
+            if task.name in approved_names:
+                still_clean.append(task)
+            else:
+                _move_to(task, approve, task.name)
+                auth_required.append({"task": task.name, "reason": "approve_required"})
+        clean = still_clean
 
     try:
         wall_min = int(cfg.get("max_wall_minutes", 0) or 0)

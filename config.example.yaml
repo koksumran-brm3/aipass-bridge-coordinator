@@ -22,6 +22,8 @@ ram_per_lane_mb: 512     # RAM ว่างต่อ 1 เลน ใช้คำ
 # บังคับอนุมัติก่อนรันทุกงานหรือไม่ (ค่าเริ่มต้นที่ปลอดภัย)
 # true  = ดักงานสะอาดไว้รออนุมัติใน auth-queue ก่อน (แนะนำ)
 # false = งานสะอาดรันอัตโนมัติทันที (งาน HUMAN_AUTH_ONLY เข้า auth-queue เสมอ)
+# อนุมัติงานที่ค้างใน auth-queue ได้โดยสร้างไฟล์ sidecar ชื่อ "<task>.approve"
+# ไว้ข้างๆ งานนั้น (เช่น auth-queue/clean.md.approve) แล้วรัน --once ใหม่
 approve_required: true
 
 # คำสั่งรันงาน (ใช้ {task_file} / {outbox_dir} / {work_dir} / {model})
